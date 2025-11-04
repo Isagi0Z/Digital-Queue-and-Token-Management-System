@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Digital Queue Dashboard</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+
+  <div class="container mt-5">
+    <h2 class="text-center text-primary mb-4">Digital Queue Dashboard</h2>
+
+    <!-- Add Queue Section -->
+    <div class="card p-4 shadow-sm mb-4">
+      <h5>Add New Queue</h5>
+      <div class="row g-3">
+        <div class="col-md-4">
+          <input type="text" id="queueName" class="form-control" placeholder="Queue Name">
+        </div>
+        <div class="col-md-4">
+          <input type="text" id="queueLocation" class="form-control" placeholder="Location">
+        </div>
+        <div class="col-md-4">
+          <button class="btn btn-success w-100" onclick="addQueue()">Add Queue</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Queue List -->
+    <div class="card p-4 shadow-sm mb-4">
+      <h5>Existing Queues</h5>
+      <table class="table table-striped mt-2">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Name</th>
+            <th>Location</th>
+            <th>Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="queueTable"></tbody>
+      </table>
+    </div>
+
+    <!-- Token Info Section -->
+    <div class="card p-4 shadow-sm">
+      <h5>Latest Token Info</h5>
+      <div id="tokenResult" class="alert alert-info mt-2 d-none"></div>
+    </div>
+  </div>
+
+  <!-- 🟦 Token List Modal -->
+  <div class="modal fade" id="tokenModal" tabindex="-1" aria-labelledby="tokenModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-content">
+        <div class="modal-header bg-primary text-white">
+          <h5 class="modal-title" id="tokenModalLabel">Tokens for Queue</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <table class="table table-striped align-middle">
+            <thead>
+              <tr>
+                <th>Token #</th>
+                <th>Status</th>
+                <th>Estimated Wait</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="tokenTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+  <script>
+    const baseUrl = "http://localhost:8080";
+
+    // ✅ Restrict to admin only
+    const currentUser = JSON.parse(localStorage.getItem("user"));
+    if (!currentUser || currentUser.role !== "admin") {
+      alert("Access denied! Admins only.");
+      window.location.href = "login.html";
+    }
+
+    // ✅ Load all queues dynamically
+    async function loadQueues() {
+      try {
+        const res = await fetch(`${baseUrl}/api/queues`);
+        const data = await res.json();
+        const table = document.getElementById("queueTable");
+        table.innerHTML = "";
+
+        data.forEach(q => {
+          table.innerHTML += `
+            <tr>
+              <td>${q.id}</td>
+              <td>${q.name}</td>
+              <td>${q.location}</td>
+              <td>${q.status}</td>
+              <td>
+                <button class="btn btn-primary btn-sm me-2" onclick="generateTokenForQueue(${q.id})">Generate Token</button>
+                <button class="btn btn-info btn-sm me-2" onclick="viewTokens(${q.id}, '${q.name}')">View Tokens</button>
+                <button class="btn btn-danger btn-sm" onclick="deleteQueue(${q.id})">Delete</button>
+              </td>
+            </tr>`;
+        });
+      } catch (error) {
+        console.error("Error loading queues:", error);
+        alert("⚠️ Could not load queues.");
+      }
+    }
+
+    // ✅ Add new queue
+    async function addQueue() {
+      const name = document.getElementById("queueName").value.trim();
+      const location = document.getElementById("queueLocation").value.trim();
+
+      if (!name || !location) {
+        alert("⚠️ Enter queue name and location!");
+        return;
+      }
+
+      const queue = { name, location, status: "ACTIVE" };
+
+      try {
+        const res = await fetch(`${baseUrl}/api/queues/add`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(queue)
+        });
+
+        if (res.ok) {
+          alert("✅ Queue Added!");
+          document.getElementById("queueName").value = "";
+          document.getElementById("queueLocation").value = "";
+          loadQueues();
+        } else {
+          alert("❌ Failed to add queue!");
+        }
+      } catch (error) {
+        console.error("Error adding queue:", error);
+      }
+    }
+
+    // ✅ Delete queue
+    async function deleteQueue(id) {
+      if (!confirm("Are you sure you want to delete this queue?")) return;
+      try {
+        await fetch(`${baseUrl}/api/queues/${id}`, { method: "DELETE" });
+        alert("🗑️ Queue deleted!");
+        loadQueues();
+      } catch (error) {
+        console.error("Error deleting queue:", error);
+      }
+    }
+
+    // ✅ Generate Token for a specific queue
+    async function generateTokenForQueue(queueId) {
+      const tokenNumber = prompt(`Enter token number for Queue ID ${queueId}:`);
+      if (!tokenNumber) return;
+
+      try {
+        const res = await fetch(`${baseUrl}/api/tokens/generate?queueId=${queueId}&tokenNumber=${tokenNumber}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" }
+        });
+
+        if (res.ok) {
+          const token = await res.json();
+          const infoBox = document.getElementById("tokenResult");
+          infoBox.classList.remove("d-none");
+          infoBox.innerHTML = `
+            🎟️ <strong>Token #${token.tokenNumber}</strong> created successfully for Queue 
+            <strong>${token.queue.name}</strong> (${token.queue.location})<br>
+            ⏱ <strong>Estimated Wait Time:</strong> ${token.estimatedWaitTime} mins<br>
+            📊 <strong>Status:</strong> ${token.status}
+          `;
+          alert("✅ Token generated successfully!");
+        } else {
+          alert("❌ Failed to generate token. Check backend logs!");
+        }
+      } catch (error) {
+        console.error("Error generating token:", error);
+        alert("⚠️ Something went wrong while generating token!");
+      }
+    }
+
+    // ✅ View tokens for a specific queue
+    async function viewTokens(queueId, queueName) {
+      try {
+        const res = await fetch(`${baseUrl}/api/queues/${queueId}/tokens`);
+        if (!res.ok) {
+          alert("❌ Failed to load tokens!");
+          return;
+        }
+
+        const tokens = await res.json();
+        const tokenTable = document.getElementById("tokenTableBody");
+        tokenTable.innerHTML = "";
+
+        if (tokens.length === 0) {
+          tokenTable.innerHTML = `<tr><td colspan="4" class="text-center text-muted">No tokens found for this queue.</td></tr>`;
+        } else {
+          tokens.forEach(t => {
+            const badgeClass =
+              t.status === "WAITING" ? "bg-warning text-dark" :
+              t.status === "SERVED"  ? "bg-success" :
+              t.status === "SKIPPED" ? "bg-danger" : "bg-secondary";
+
+            tokenTable.innerHTML += `
+              <tr>
+                <td>${t.tokenNumber}</td>
+                <td><span class="badge ${badgeClass}">${t.status}</span></td>
+                <td>${t.estimatedWaitTime} mins</td>
+                <td>
+                  ${t.status === "WAITING"
+                    ? `<button class="btn btn-success btn-sm" onclick="markServed(${t.id}, ${queueId}, '${queueName}')">Mark Served</button>`
+                    : `<span class="text-muted">—</span>`}
+                </td>
+              </tr>`;
+          });
+        }
+
+        document.getElementById("tokenModalLabel").innerText = `Tokens for Queue: ${queueName}`;
+        const modal = new bootstrap.Modal(document.getElementById('tokenModal'));
+        modal.show();
+
+      } catch (error) {
+        console.error("Error loading tokens:", error);
+      }
+    }
+
+    // ✅ Mark token as served
+    async function markServed(tokenId, queueId, queueName) {
+      try {
+        const res = await fetch(`${baseUrl}/api/tokens/${tokenId}/serve`, { method: "PUT" });
+        if (res.ok) {
+          alert("✅ Token marked as served!");
+          viewTokens(queueId, queueName); // refresh token list
+        } else {
+          alert("❌ Failed to update token!");
+        }
+      } catch (error) {
+        console.error("Error updating token:", error);
+      }
+    }
+
+    // ✅ Auto-load queues when page opens
+    loadQueues();
+  </script>
+
+</body>
+</html>
